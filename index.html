@@ -13,11 +13,71 @@
           <p class="eyebrow">کارهای من</p>
           <h1>تفنگداران</h1>
         </div>
-        <button class="primary-button" id="add-card-button" type="button">
-          <span aria-hidden="true">+</span>
-          کارت جدید
-        </button>
+        <div class="header-actions">
+          <button class="secondary-button theme-toggle" id="theme-toggle" type="button" aria-pressed="false">
+            <span aria-hidden="true">◐</span>
+            <span id="theme-toggle-label">حالت تاریک</span>
+          </button>
+          <button class="primary-button" id="add-card-button" type="button">
+            <span aria-hidden="true">+</span>
+            کارت جدید
+          </button>
+        </div>
       </header>
+
+      <div class="storage-error" id="storage-error" role="alert" hidden>
+        ذخیره‌سازی انجام نشد. داده‌های قبلی حفظ شده‌اند؛ فضای ذخیره‌سازی مرورگر را بررسی و دوباره تلاش کن.
+      </div>
+
+      <section class="stats-dashboard" aria-labelledby="stats-title">
+        <header class="stats-header">
+          <div>
+            <p class="eyebrow">نمای کلی</p>
+            <h2 id="stats-title">داشبورد کارها</h2>
+          </div>
+          <span class="stats-period">آمار کل تاریخچه</span>
+        </header>
+        <div class="stats-grid">
+          <article class="stat-card" data-tone="teal">
+            <span class="stat-icon" aria-hidden="true">▤</span>
+            <span class="stat-label">کارهای فعال</span>
+            <strong class="stat-value" id="stat-active">۰</strong>
+          </article>
+          <article class="stat-card" data-tone="orange">
+            <span class="stat-icon" aria-hidden="true">○</span>
+            <span class="stat-label">در انتظار</span>
+            <strong class="stat-value" id="stat-todo">۰</strong>
+          </article>
+          <article class="stat-card" data-tone="teal">
+            <span class="stat-icon" aria-hidden="true">◷</span>
+            <span class="stat-label">در حال انجام</span>
+            <strong class="stat-value" id="stat-doing">۰</strong>
+          </article>
+          <article class="stat-card" data-tone="green">
+            <span class="stat-icon" aria-hidden="true">✓</span>
+            <span class="stat-label">تکمیل‌شده امروز</span>
+            <strong class="stat-value" id="stat-completed-today">۰</strong>
+          </article>
+          <article class="stat-card stat-progress" data-tone="green">
+            <span class="stat-icon" aria-hidden="true">%</span>
+            <span class="stat-label">پیشرفت کل</span>
+            <strong class="stat-value" id="stat-progress">۰٪</strong>
+            <span class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="پیشرفت کل">
+              <span class="progress-fill" id="progress-fill"></span>
+            </span>
+          </article>
+          <article class="stat-card" data-tone="orange">
+            <span class="stat-icon" aria-hidden="true">!</span>
+            <span class="stat-label">اولویت بالا</span>
+            <strong class="stat-value" id="stat-high-priority">۰</strong>
+          </article>
+          <article class="stat-card" data-tone="orange">
+            <span class="stat-icon" aria-hidden="true">⌛</span>
+            <span class="stat-label">عقب‌افتاده</span>
+            <strong class="stat-value" id="stat-overdue">۰</strong>
+          </article>
+        </div>
+      </section>
 
       <section class="board-tools" aria-label="جست‌وجو">
         <label class="visually-hidden" for="search-input">جست‌وجوی کارت‌ها</label>
@@ -58,6 +118,34 @@
           </header>
           <div class="card-list" data-list="done"></div>
         </section>
+      </section>
+
+      <section class="archive-section" aria-labelledby="archive-title">
+        <header class="archive-header">
+          <div>
+            <p class="eyebrow">کارهای گذشته</p>
+            <h2 id="archive-title">آرشیو کارها <span class="archive-count" id="archive-count">۰</span></h2>
+          </div>
+        </header>
+        <div class="archive-filters" aria-label="فیلتر آرشیو">
+          <label class="visually-hidden" for="archive-search">جست‌وجو در آرشیو</label>
+          <input id="archive-search" type="search" placeholder="جست‌وجو در آرشیو..." autocomplete="off" />
+          <label class="archive-filter">
+            <span>تاریخ تکمیل</span>
+            <input id="archive-date-filter" type="date" />
+          </label>
+          <label class="archive-filter">
+            <span>اولویت</span>
+            <select id="archive-priority-filter">
+              <option value="">همه</option>
+              <option value="high">فوری</option>
+              <option value="medium">متوسط</option>
+              <option value="low">کم</option>
+            </select>
+          </label>
+          <button class="secondary-button archive-clear-button" id="clear-archive-filters" type="button">پاک‌کردن فیلترها</button>
+        </div>
+        <div class="archive-list" id="archive-list"></div>
       </section>
 
       <section class="calendar-section" aria-labelledby="calendar-title">

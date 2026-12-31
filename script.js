@@ -1,4 +1,9 @@
 const STORAGE_KEY = "kanban-cards";
+const ARCHIVE_STORAGE_KEY = "kanban-archive";
+const THEME_STORAGE_KEY = "kanban-theme";
+const STORAGE_VERSION_KEY = "kanban-storage-version";
+const PENDING_STORAGE_KEY = "kanban-state-pending";
+const STORAGE_VERSION = "2";
 const FEEDBACK_OPTIONS = [
   { value: "weak", emoji: "👎", label: "ضعیف" },
   { value: "good", emoji: "👍", label: "خوب" },
@@ -47,9 +52,39 @@ const calendarMonth = document.querySelector("#calendar-month");
 const calendarDays = document.querySelector("#calendar-days");
 const previousMonthButton = document.querySelector("#previous-month");
 const nextMonthButton = document.querySelector("#next-month");
+const themeToggle = document.querySelector("#theme-toggle");
+const themeToggleLabel = document.querySelector("#theme-toggle-label");
+const storageError = document.querySelector("#storage-error");
+const archiveSearchInput = document.querySelector("#archive-search");
+const archiveDateFilter = document.querySelector("#archive-date-filter");
+const archivePriorityFilter = document.querySelector("#archive-priority-filter");
+const clearArchiveFiltersButton = document.querySelector("#clear-archive-filters");
+const archiveList = document.querySelector("#archive-list");
+const archiveCount = document.querySelector("#archive-count");
+const statValues = {
+  active: document.querySelector("#stat-active"),
+  todo: document.querySelector("#stat-todo"),
+  doing: document.querySelector("#stat-doing"),
+  completedToday: document.querySelector("#stat-completed-today"),
+  progress: document.querySelector("#stat-progress"),
+  highPriority: document.querySelector("#stat-high-priority"),
+  overdue: document.querySelector("#stat-overdue"),
+};
+const progressFill = document.querySelector("#progress-fill");
 
-let cards = loadCards();
+let cards = [];
+let archivedCards = [];
+let storageReady = true;
+try {
+  ({ cards, archivedCards } = loadState());
+} catch (error) {
+  storageReady = false;
+  showStorageError("خواندن اطلاعات ذخیره‌شده ممکن نشد؛ داده‌های قبلی دست‌نخورده باقی مانده‌اند.", error);
+}
+let currentTheme = loadTheme();
+applyTheme();
 let displayedMonth = firstPersianMonthDay(new Date());
+let observedDate = getLocalDateKey();
 let editingCardId = null;
 let draggedCardId = null;
 let touchDrag = null;
@@ -64,24 +99,58 @@ function getLocalDateKey(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
-function loadCards() {
-  try {
-    const savedCards = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (!Array.isArray(savedCards)) return [];
+function showStorageError(message, error) {
+  storageError.textContent = message;
+  storageError.hidden = false;
+  if (error) console.error(error);
+}
 
-    const today = getLocalDateKey();
-    savedCards.forEach((card) => {
-      if (!isValidDateKey(card.date)) card.date = today;
-    });
-    const activeCards = savedCards.filter(
-      (card) => card.status !== "done" ||
-        (card.completedAt && card.completedAt === today),
-    );
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(activeCards));
-    return activeCards;
-  } catch {
-    return [];
+function readStoredCards(key) {
+  const storedValue = localStorage.getItem(key);
+  if (storedValue === null) return [];
+
+  let parsedValue;
+  try {
+    parsedValue = JSON.parse(storedValue);
+  } catch (error) {
+    throw new Error(`ساختار ذخیره‌سازی ${key} معتبر نیست.`, { cause: error });
   }
+  if (!Array.isArray(parsedValue)) {
+    throw new Error(`دادهٔ ${key} باید آرایه باشد.`);
+  }
+
+  return normalizeCardList(parsedValue, key);
+}
+
+function normalizeCardList(cardList, key) {
+  const today = getLocalDateKey();
+  return cardList.map((card, index) => {
+    if (!card || typeof card !== "object" || Array.isArray(card) ||
+      typeof card.title !== "string") {
+      throw new Error(`کارت شمارهٔ ${index + 1} در ${key} معتبر نیست.`);
+    }
+
+    const normalizedCard = { ...card };
+    if (typeof normalizedCard.id !== "string" || !normalizedCard.id) {
+      normalizedCard.id = crypto.randomUUID
+        ? crypto.randomUUID()
+        : `migrated-${today}-${index}`;
+    }
+    if (!isValidDateKey(normalizedCard.date)) normalizedCard.date = today;
+    if (!isValidDateKey(normalizedCard.createdAt)) normalizedCard.createdAt = today;
+    if (!STATUS_LABELS[normalizedCard.status]) normalizedCard.status = "todo";
+    if (!PRIORITY_OPTIONS.some((option) => option.value === normalizedCard.priority)) {
+      normalizedCard.priority = "medium";
+    }
+    if (normalizedCard.status === "done") {
+      if (!isValidDateKey(normalizedCard.completedAt)) {
+        normalizedCard.completedAt = today;
+      }
+    } else {
+      delete normalizedCard.completedAt;
+    }
+    return normalizedCard;
+  });
 }
 
 function isValidDateKey(value) {
@@ -93,24 +162,137 @@ function isValidDateKey(value) {
   return !Number.isNaN(date.getTime()) && getLocalDateKey(date) === value;
 }
 
-function saveCards() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(cards));
+function loadState() {
+  recoverPendingState();
+  const today = getLocalDateKey();
+  const archivedById = new Map();
+  readStoredCards(ARCHIVE_STORAGE_KEY).forEach((card) => {
+    archivedById.set(card.id, { ...card, status: "done" });
+  });
+
+  const activeById = new Map();
+  readStoredCards(STORAGE_KEY).forEach((card) => {
+    if (!archivedById.has(card.id) && !activeById.has(card.id)) {
+      activeById.set(card.id, card);
+    }
+  });
+
+  const activeCards = [];
+  activeById.forEach((card) => {
+    if (card.status === "done" && card.completedAt < today) {
+      archivedById.set(card.id, card);
+    } else {
+      activeCards.push(card);
+    }
+  });
+
+  if (!persistState(activeCards, Array.from(archivedById.values()))) {
+    throw new Error("ذخیرهٔ مهاجرت امن اطلاعات کامل نشد.");
+  }
+  return { cards, archivedCards };
 }
 
-function resetExpiredDoneCards() {
-  const today = getLocalDateKey();
-  const activeCards = cards.filter(
-    (card) => card.status !== "done" ||
-      (card.completedAt && card.completedAt === today),
-  );
+function persistState(nextCards, nextArchivedCards) {
+  if (!storageReady) return false;
 
-  if (activeCards.length !== cards.length) {
+  const archiveById = new Map();
+  nextArchivedCards.forEach((card) => {
+    if (!archiveById.has(card.id)) archiveById.set(card.id, card);
+  });
+  const archivedIds = new Set(archiveById.keys());
+  const activeById = new Map();
+  nextCards.forEach((card) => {
+    if (!archivedIds.has(card.id) && !activeById.has(card.id)) {
+      activeById.set(card.id, card);
+    }
+  });
+  const activeCards = Array.from(activeById.values());
+  const archiveCards = Array.from(archiveById.values());
+
+  try {
+    localStorage.setItem(
+      PENDING_STORAGE_KEY,
+      JSON.stringify({ activeCards, archiveCards }),
+    );
+    localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(archiveCards));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(activeCards));
+    localStorage.setItem(STORAGE_VERSION_KEY, STORAGE_VERSION);
     cards = activeCards;
-    saveCards();
-    return true;
+    archivedCards = archiveCards;
+    storageError.hidden = true;
+    try {
+      localStorage.removeItem(PENDING_STORAGE_KEY);
+    } catch (error) {
+      showStorageError("اطلاعات ذخیره شد؛ تکمیل پاک‌سازی مهاجرت در بارگذاری بعدی انجام می‌شود.", error);
+    }
+  } catch (error) {
+    showStorageError("ذخیره‌سازی انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی و دوباره تلاش کن.", error);
+    return false;
   }
 
-  return false;
+  return true;
+}
+
+function recoverPendingState() {
+  const pendingValue = localStorage.getItem(PENDING_STORAGE_KEY);
+  if (pendingValue === null) return;
+
+  let pendingState;
+  try {
+    pendingState = JSON.parse(pendingValue);
+  } catch (error) {
+    throw new Error("اطلاعات موقت مهاجرت قابل خواندن نیست.", { cause: error });
+  }
+  if (!pendingState || !Array.isArray(pendingState.activeCards) ||
+    !Array.isArray(pendingState.archiveCards)) {
+    throw new Error("ساختار اطلاعات موقت مهاجرت معتبر نیست.");
+  }
+
+  const activeCards = normalizeCardList(
+    pendingState.activeCards,
+    STORAGE_KEY,
+  );
+  const archiveCards = normalizeCardList(
+    pendingState.archiveCards,
+    ARCHIVE_STORAGE_KEY,
+  );
+  localStorage.setItem(
+    ARCHIVE_STORAGE_KEY,
+    JSON.stringify(archiveCards),
+  );
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(activeCards));
+  localStorage.setItem(STORAGE_VERSION_KEY, STORAGE_VERSION);
+  localStorage.removeItem(PENDING_STORAGE_KEY);
+}
+
+function archiveExpiredCards() {
+  const today = getLocalDateKey();
+  const expiredCards = cards.filter(
+    (card) => card.status === "done" && card.completedAt < today,
+  );
+  if (expiredCards.length === 0) return false;
+
+  const expiredIds = new Set(expiredCards.map((card) => card.id));
+  return persistState(
+    cards.filter((card) => !expiredIds.has(card.id)),
+    [...archivedCards, ...expiredCards],
+  );
+}
+
+function loadTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === "dark" ? "dark" : "light";
+  } catch (error) {
+    showStorageError("تنظیم تم خوانده نشد؛ از تم روشن استفاده می‌شود.", error);
+    return "light";
+  }
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = currentTheme;
+  const isDark = currentTheme === "dark";
+  themeToggle.setAttribute("aria-pressed", String(isDark));
+  themeToggleLabel.textContent = isDark ? "حالت روشن" : "حالت تاریک";
 }
 
 function escapeHtml(value) {
@@ -192,7 +374,7 @@ function renderCalendar() {
 }
 
 function render() {
-  resetExpiredDoneCards();
+  archiveExpiredCards();
   const query = searchInput.value.trim().toLocaleLowerCase("fa");
   const statuses = ["todo", "doing", "done"];
 
@@ -214,7 +396,125 @@ function render() {
     document.querySelector(`[data-count-for="${status}"]`).textContent =
       visibleCards.length;
   });
+  renderStatistics();
+  renderArchive();
   renderCalendar();
+}
+
+function renderStatistics() {
+  const activeCards = cards.filter(
+    (card) => card.status === "todo" || card.status === "doing",
+  );
+  const completedCards = [
+    ...archivedCards,
+    ...cards.filter((card) => card.status === "done"),
+  ];
+  const completedToday = cards.filter(
+    (card) => card.status === "done" && card.completedAt === getLocalDateKey(),
+  );
+  const highPriority = activeCards.filter((card) => card.priority === "high");
+  const overdue = activeCards.filter(
+    (card) => isValidDateKey(card.date) && card.date < getLocalDateKey(),
+  );
+  const totalTracked = activeCards.length + completedCards.length;
+  const progress = totalTracked === 0
+    ? 0
+    : Math.round((completedCards.length / totalTracked) * 100);
+  const numberFormatter = new Intl.NumberFormat("fa-IR");
+
+  statValues.active.textContent = numberFormatter.format(activeCards.length);
+  statValues.todo.textContent = numberFormatter.format(
+    activeCards.filter((card) => card.status === "todo").length,
+  );
+  statValues.doing.textContent = numberFormatter.format(
+    activeCards.filter((card) => card.status === "doing").length,
+  );
+  statValues.completedToday.textContent = numberFormatter.format(completedToday.length);
+  statValues.progress.textContent = `${numberFormatter.format(progress)}٪`;
+  statValues.highPriority.textContent = numberFormatter.format(highPriority.length);
+  statValues.overdue.textContent = numberFormatter.format(overdue.length);
+  progressFill.style.width = `${progress}%`;
+  progressFill.parentElement.setAttribute("aria-valuenow", String(progress));
+  progressFill.parentElement.setAttribute(
+    "aria-label",
+    `پیشرفت کل ${numberFormatter.format(progress)} درصد`,
+  );
+  archiveCount.textContent = numberFormatter.format(archivedCards.length);
+}
+
+function renderArchive() {
+  const query = archiveSearchInput.value.trim().toLocaleLowerCase("fa");
+  const completedDate = archiveDateFilter.value;
+  const priority = archivePriorityFilter.value;
+  const filteredCards = archivedCards
+    .filter((card) => {
+      const searchableText =
+        `${card.title} ${card.subject || ""} ${card.note || ""}`.toLocaleLowerCase("fa");
+      return searchableText.includes(query) &&
+        (!completedDate || card.completedAt === completedDate) &&
+        (!priority || card.priority === priority);
+    })
+    .sort((first, second) =>
+      String(second.completedAt).localeCompare(String(first.completedAt)),
+    );
+
+  if (filteredCards.length === 0) {
+    archiveList.innerHTML =
+      `<p class="archive-empty">${archivedCards.length === 0 ? "هنوز کاری در آرشیو نیست." : "کاری با این فیلترها پیدا نشد."}</p>`;
+    return;
+  }
+
+  archiveList.innerHTML = filteredCards.map((card) => {
+    const priorityOption = PRIORITY_OPTIONS.find(
+      (option) => option.value === card.priority,
+    ) || PRIORITY_OPTIONS[1];
+    return `
+      <article class="archive-card" data-archive-id="${escapeHtml(card.id)}">
+        <div class="archive-card-content">
+          <h3>${escapeHtml(card.title)}</h3>
+          <span class="priority-badge" data-priority="${priorityOption.value}">اولویت: ${priorityOption.label}</span>
+          ${card.subject ? `<p class="card-subject">موضوع: ${escapeHtml(card.subject)}</p>` : ""}
+          ${card.note ? `<p>${escapeHtml(card.note)}</p>` : ""}
+          <div class="archive-dates">
+            <span>ایجاد: ${formatPersianDate(card.createdAt) || "نامشخص"}</span>
+            <span>تکمیل: ${formatPersianDate(card.completedAt) || "نامشخص"}</span>
+          </div>
+        </div>
+        <div class="archive-actions">
+          <button class="secondary-button restore-button" type="button" data-action="restore">بازگردانی</button>
+          <button class="secondary-button permanent-delete-button" type="button" data-action="delete">حذف دائمی</button>
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  archiveList.querySelectorAll(".archive-card").forEach((element) => {
+    const cardId = element.dataset.archiveId;
+    element.querySelector('[data-action="restore"]').addEventListener("click", () => {
+      restoreArchivedCard(cardId);
+    });
+    element.querySelector('[data-action="delete"]').addEventListener("click", () => {
+      permanentlyDeleteArchivedCard(cardId);
+    });
+  });
+}
+
+function restoreArchivedCard(cardId) {
+  const card = archivedCards.find((item) => item.id === cardId);
+  if (!card) return;
+
+  const restoredCard = { ...card, status: "todo" };
+  delete restoredCard.completedAt;
+  const nextArchivedCards = archivedCards.filter((item) => item.id !== cardId);
+  if (persistState([...cards, restoredCard], nextArchivedCards)) render();
+}
+
+function permanentlyDeleteArchivedCard(cardId) {
+  const card = archivedCards.find((item) => item.id === cardId);
+  if (!card || !window.confirm(`«${card.title}» برای همیشه حذف شود؟`)) return;
+
+  const nextArchivedCards = archivedCards.filter((item) => item.id !== cardId);
+  if (persistState(cards, nextArchivedCards)) render();
 }
 
 function createCardElement(card) {
@@ -291,13 +591,14 @@ function setCardFeedback(cardId, feedback) {
   const card = cards.find((item) => item.id === cardId);
   if (!card) return;
 
-  if (feedback) {
-    card.feedback = feedback;
-  } else {
-    delete card.feedback;
-  }
+  const updatedCard = { ...card };
+  if (feedback) updatedCard.feedback = feedback;
+  else delete updatedCard.feedback;
+  const nextCards = cards.map((item) =>
+    item.id === cardId ? updatedCard : item,
+  );
+  if (!persistState(nextCards, archivedCards)) return;
   editingFeedbackCardId = null;
-  saveCards();
   render();
 }
 
@@ -342,10 +643,11 @@ function deleteCard(cardId) {
   const cardIndex = cards.findIndex((card) => card.id === cardId);
   if (cardIndex === -1) return;
 
+  const deletedCard = cards[cardIndex];
+  const nextCards = cards.filter((card) => card.id !== cardId);
+  if (!persistState(nextCards, archivedCards)) return;
   clearPendingDeletion();
-  const [deletedCard] = cards.splice(cardIndex, 1);
   pendingDeletion = { card: deletedCard, index: cardIndex };
-  saveCards();
   render();
 
   undoToast.hidden = false;
@@ -355,14 +657,16 @@ function deleteCard(cardId) {
 function undoDelete() {
   if (!pendingDeletion) return;
 
-  cards.splice(pendingDeletion.index, 0, pendingDeletion.card);
+  const nextCards = [...cards];
+  nextCards.splice(pendingDeletion.index, 0, pendingDeletion.card);
+  if (!persistState(nextCards, archivedCards)) return;
   clearPendingDeletion();
-  saveCards();
   render();
 }
 
 cardForm.addEventListener("submit", (event) => {
   event.preventDefault();
+  if (!storageReady) return;
 
   const title = titleInput.value.trim();
   if (!title) {
@@ -370,43 +674,71 @@ cardForm.addEventListener("submit", (event) => {
     return;
   }
 
+  let nextCards;
   if (editingCardId) {
-    const card = cards.find((item) => item.id === editingCardId);
-    if (card) {
-      card.title = title;
-      card.subject = subjectInput.value.trim();
-      card.note = noteInput.value.trim();
-      card.date = dateInput.value;
-      card.priority = priorityInput.value;
-      if (statusInput.value === "done" && card.status !== "done") {
-        card.completedAt = getLocalDateKey();
-      } else if (statusInput.value !== "done") {
-        delete card.completedAt;
-      }
-      card.status = statusInput.value;
+    const existingCard = cards.find((item) => item.id === editingCardId);
+    if (!existingCard) return;
+    const updatedCard = {
+      ...existingCard,
+      title,
+      subject: subjectInput.value.trim(),
+      note: noteInput.value.trim(),
+      date: dateInput.value,
+      priority: priorityInput.value,
+      status: statusInput.value,
+    };
+    if (statusInput.value === "done" && existingCard.status !== "done") {
+      updatedCard.completedAt = getLocalDateKey();
+    } else if (statusInput.value !== "done") {
+      delete updatedCard.completedAt;
     }
+    nextCards = cards.map((card) =>
+      card.id === editingCardId ? updatedCard : card,
+    );
   } else {
-    cards.push({
+    nextCards = [...cards, {
       id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
       title,
       subject: subjectInput.value.trim(),
       note: noteInput.value.trim(),
       date: dateInput.value,
+      createdAt: getLocalDateKey(),
       status: statusInput.value,
       priority: priorityInput.value,
       completedAt: statusInput.value === "done" ? getLocalDateKey() : undefined,
-    });
+    }];
   }
 
-  saveCards();
+  if (!persistState(nextCards, archivedCards)) return;
   closeDialog();
   render();
 });
 
-addButton.addEventListener("click", () => openDialog());
+addButton.addEventListener("click", () => {
+  if (storageReady) openDialog();
+});
 cancelButton.addEventListener("click", closeDialog);
 searchInput.addEventListener("input", render);
 undoButton.addEventListener("click", undoDelete);
+archiveSearchInput.addEventListener("input", renderArchive);
+archiveDateFilter.addEventListener("input", renderArchive);
+archivePriorityFilter.addEventListener("change", renderArchive);
+clearArchiveFiltersButton.addEventListener("click", () => {
+  archiveSearchInput.value = "";
+  archiveDateFilter.value = "";
+  archivePriorityFilter.value = "";
+  renderArchive();
+});
+themeToggle.addEventListener("click", () => {
+  const nextTheme = currentTheme === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    currentTheme = nextTheme;
+    applyTheme();
+  } catch (error) {
+    showStorageError("ذخیرهٔ انتخاب تم انجام نشد. فضای ذخیره‌سازی مرورگر را بررسی کن.", error);
+  }
+});
 previousMonthButton.addEventListener("click", () => {
   const previousDay = new Date(displayedMonth);
   previousDay.setDate(previousDay.getDate() - 1);
@@ -464,14 +796,16 @@ function moveCard(cardId, status) {
   const card = cards.find((item) => item.id === cardId);
   if (!card || card.status === status) return;
 
+  const updatedCard = { ...card, status };
   if (status === "done") {
-    card.completedAt = getLocalDateKey();
+    updatedCard.completedAt = getLocalDateKey();
   } else {
-    delete card.completedAt;
+    delete updatedCard.completedAt;
   }
-  card.status = status;
-  saveCards();
-  render();
+  const nextCards = cards.map((item) =>
+    item.id === cardId ? updatedCard : item,
+  );
+  if (persistState(nextCards, archivedCards)) render();
 }
 
 function handlePointerDown(event) {
@@ -554,11 +888,18 @@ function highlightColumnAt(x, y) {
 }
 
 setInterval(() => {
-  if (resetExpiredDoneCards()) render();
+  const today = getLocalDateKey();
+  if (today !== observedDate) {
+    observedDate = today;
+    render();
+  }
 }, 60 * 1000);
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && resetExpiredDoneCards()) render();
+  if (document.visibilityState === "visible") {
+    observedDate = getLocalDateKey();
+    render();
+  }
 });
 
 render();
