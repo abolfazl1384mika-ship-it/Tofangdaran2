@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>تفنگداران</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <div>
+          <p class="eyebrow">کارهای من</p>
+          <h1>تفنگداران</h1>
+        </div>
+        <button class="primary-button" id="add-card-button" type="button">
+          <span aria-hidden="true">+</span>
+          کارت جدید
+        </button>
+      </header>
+
+      <section class="board-tools" aria-label="جست‌وجو">
+        <label class="visually-hidden" for="search-input">جست‌وجوی کارت‌ها</label>
+        <input
+          id="search-input"
+          type="search"
+          placeholder="جست‌وجو در عنوان و یادداشت..."
+          autocomplete="off"
+        />
+      </section>
+
+      <div class="undo-toast" id="undo-toast" role="status" aria-live="polite" hidden>
+        <span>کارت حذف شد.</span>
+        <button class="undo-button" id="undo-delete-button" type="button">بازگردانی</button>
+      </div>
+
+      <section class="board" aria-label="برد کارها">
+        <section class="column" data-status="todo">
+          <header class="column-header">
+            <h2>برای انجام</h2>
+            <span class="count" data-count-for="todo">0</span>
+          </header>
+          <div class="card-list" data-list="todo"></div>
+        </section>
+
+        <section class="column" data-status="doing">
+          <header class="column-header">
+            <h2>در حال انجام</h2>
+            <span class="count" data-count-for="doing">0</span>
+          </header>
+          <div class="card-list" data-list="doing"></div>
+        </section>
+
+        <section class="column" data-status="done">
+          <header class="column-header">
+            <h2>انجام‌شده</h2>
+            <span class="count" data-count-for="done">0</span>
+          </header>
+          <div class="card-list" data-list="done"></div>
+        </section>
+      </section>
+
+      <section class="calendar-section" aria-labelledby="calendar-title">
+        <header class="calendar-header">
+          <h2 id="calendar-title">تقویم کارها</h2>
+          <div class="calendar-navigation">
+            <button class="secondary-button calendar-nav-button" id="previous-month" type="button" aria-label="ماه قبل">ماه قبل</button>
+            <h3 id="calendar-month" aria-live="polite"></h3>
+            <button class="secondary-button calendar-nav-button" id="next-month" type="button" aria-label="ماه بعد">ماه بعد</button>
+          </div>
+        </header>
+        <div class="calendar-scroll">
+          <div class="calendar-grid" id="calendar-grid" role="grid" aria-label="تقویم ماهانه">
+            <div class="calendar-weekday" role="columnheader">شنبه</div>
+            <div class="calendar-weekday" role="columnheader">یکشنبه</div>
+            <div class="calendar-weekday" role="columnheader">دوشنبه</div>
+            <div class="calendar-weekday" role="columnheader">سه‌شنبه</div>
+            <div class="calendar-weekday" role="columnheader">چهارشنبه</div>
+            <div class="calendar-weekday" role="columnheader">پنجشنبه</div>
+            <div class="calendar-weekday" role="columnheader">جمعه</div>
+            <div class="calendar-days" id="calendar-days"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog class="card-dialog" id="card-dialog">
+      <form id="card-form">
+        <h2 id="dialog-title">کارت جدید</h2>
+
+        <label for="card-title">عنوان</label>
+        <input id="card-title" name="title" maxlength="80" required />
+
+        <label for="card-subject">موضوع</label>
+        <input id="card-subject" name="subject" maxlength="80" />
+
+        <label for="card-note">یادداشت</label>
+        <textarea id="card-note" name="note" rows="4" maxlength="300"></textarea>
+
+        <label for="card-date">تاریخ</label>
+        <input id="card-date" name="date" type="date" required />
+
+        <label for="card-status">ستون</label>
+        <select id="card-status" name="status">
+          <option value="todo">برای انجام</option>
+          <option value="doing">در حال انجام</option>
+          <option value="done">انجام‌شده</option>
+        </select>
+
+        <label for="card-priority">اولویت</label>
+        <select id="card-priority" name="priority">
+          <option value="low">کم</option>
+          <option value="medium" selected>متوسط</option>
+          <option value="high">فوری</option>
+        </select>
+
+        <div class="dialog-actions">
+          <button class="secondary-button" id="cancel-button" type="button">انصراف</button>
+          <button class="primary-button" type="submit">ذخیره</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="script.js"></script>
+  </body>
+</html>
